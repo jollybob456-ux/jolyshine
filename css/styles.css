@@ -1018,3 +1018,8 @@ body::after {
 }
 
 .time-slot[hidden] { display: none; }
+
+.review-link { color: var(--silver-hi); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; margin-left: 6px; }
+.review-link:hover { color: #fff; }
+.footer-hours { font-size: .9rem; color: var(--chrome); line-height: 1.7; }
+.footer-hours p:first-child { text-transform: uppercase; letter-spacing: .18em; font-size: .7rem; color: var(--muted); margin-bottom: 4px; }
