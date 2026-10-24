@@ -38,7 +38,6 @@
     planDeck();
     countUp();
     faq();
-    beforeAfter();
     carousel();
     lightbox();
     booking();
@@ -124,7 +123,7 @@
         nearBooking = hide.size > 0;
         floatCta.classList.toggle('is-visible', pastHero && !nearBooking);
       }, { threshold: 0 });
-      ['.hero', '.ba-cta', '#booking', '.cta-band', '.footer'].forEach(function (s) { var el = $(s); if (el) cta.observe(el); });
+      ['.hero', '#booking', '.cta-band', '.footer'].forEach(function (s) { var el = $(s); if (el) cta.observe(el); });
     }
 
     var update = rafThrottle(function () {
@@ -365,82 +364,6 @@
       if (reduceMotion) { it.open = false; return; }
       var a = body.animate([{ height: body.offsetHeight + 'px', opacity: 1 }, { height: '0px', opacity: 0 }], { duration: 340, easing: 'cubic-bezier(.65,0,.35,1)' });
       a.onfinish = function () { it.open = false; };
-    }
-  }
-
-  /* ---------- Before / after: the clean photo wipes down to the pointer ---------- */
-  function beforeAfter() {
-    var ba = $('#beforeAfter');
-    if (!ba) return;
-    var range = $('.ba-range', ba);
-    var line = $('.ba-line', ba);
-    var target = 0, current = 0, raf = null, touched = false, height = ba.offsetHeight;
-
-    window.addEventListener('resize', rafThrottle(function () { height = ba.offsetHeight; render(current); }));
-
-    function render(v) {
-      ba.style.setProperty('--y', v + '%');
-      line.style.transform = 'translate3d(0,' + (height * v / 100 - 1).toFixed(1) + 'px,0)';
-      ba.classList.toggle('show-after', v > 12);
-      ba.classList.toggle('hide-before', v > 88);
-    }
-    // Ease toward the target so the wipe feels like liquid rather than snapping
-    function tick() {
-      current += (target - current) * (reduceMotion ? 1 : 0.18);
-      if (Math.abs(target - current) < 0.05) current = target;
-      render(current);
-      raf = current === target ? null : requestAnimationFrame(tick);
-    }
-    function go(v) {
-      target = Math.max(0, Math.min(100, v));
-      range.value = Math.round(target);
-      if (!raf) raf = requestAnimationFrame(tick);
-    }
-    function fromEvent(e) {
-      var r = ba.getBoundingClientRect();
-      touched = true;
-      go((e.clientY - r.top) / r.height * 100);
-    }
-
-    ba.addEventListener('pointermove', function (e) {
-      if (e.pointerType === 'mouse' || dragging) fromEvent(e);
-    }, { passive: true });
-    var dragging = false;
-    ba.addEventListener('pointerdown', function (e) {
-      dragging = e.pointerType === 'mouse'; fromEvent(e);
-    });
-    ba.addEventListener('pointerup', function () { dragging = false; });
-    ba.addEventListener('pointercancel', function () { dragging = false; });
-    range.addEventListener('input', function () { touched = true; go(+range.value); });
-    ba.tabIndex = -1;
-    ba.addEventListener('click', function () { range.focus({ preventScroll: true }); });
-
-    render(0);
-
-    // Touch devices: vertical drags belong to page scrolling, so the wipe follows scroll position instead
-    if (!finePointer) {
-      var onScroll = rafThrottle(function () {
-        if (touched) return;
-        var r = ba.getBoundingClientRect(), vh = window.innerHeight;
-        if (r.bottom < 0 || r.top > vh) return;
-        go(Math.min(94, ((vh * 0.85 - r.top) / (vh * 0.6)) * 100)); // stop short so the handle stays in frame
-      });
-      window.addEventListener('scroll', onScroll, { passive: true });
-      ba.addEventListener('pointerdown', function () { setTimeout(function () { touched = false; }, 2500); });
-      return;
-    }
-
-    // Teaser: sweep down and settle halfway the first time it scrolls into view
-    if (!reduceMotion && 'IntersectionObserver' in window) {
-      var io = new IntersectionObserver(function (en) {
-        if (!en[0].isIntersecting) return;
-        io.disconnect();
-        setTimeout(function () { if (!touched) go(70); }, 500);
-        setTimeout(function () { if (!touched) go(45); }, 1500);
-      }, { threshold: 0.5 });
-      io.observe(ba);
-    } else {
-      go(50);
     }
   }
 
