@@ -84,7 +84,7 @@
           <div class="quick-pkgs">
             <a href="#booking" class="quick-pkg book-this" data-package="Exterior Detail ($75)"><span>Exterior</span><strong>$75</strong></a>
             <a href="#booking" class="quick-pkg quick-pkg-hot book-this" data-package="Interior Detail ($85)"><span>Interior <em>Popular</em></span><strong>$85</strong></a>
-            <a href="#booking" class="quick-pkg book-this" data-package="Express Detail ($100)"><span>Express</span><strong>$100</strong></a>
+            <a href="#booking" class="quick-pkg book-this" data-package="Full Detail ($150)"><span>Full Detail</span><strong>$150</strong></a>
           </div>
         </div>
 
@@ -147,15 +147,15 @@
         <article class="plan reveal" style="--d:2">
           <div class="plan-shine" aria-hidden="true"></div>
           <p class="plan-num">03</p>
-          <h3>Express Detail</h3>
-          <p class="price"><span class="count" data-to="100">100</span><small>starting</small></p>
+          <h3>Full Detail</h3>
+          <p class="price"><span class="count" data-to="150">150</span><small>starting</small></p>
           <ul>
-            <li>Quick exterior hand wash</li>
-            <li>Interior vacuum &amp; wipe-down</li>
+            <li>Complete exterior hand wash</li>
+            <li>Full interior vacuum &amp; wipe-down</li>
             <li>Windows cleaned in &amp; out</li>
-            <li>Fast turnaround — in and out sooner</li>
+            <li>Our most thorough inside-and-out detail</li>
           </ul>
-          <a class="btn btn-ghost book-this" href="#booking" data-package="Express Detail ($100)"><span>Book Express</span><span class="btn-arrow" aria-hidden="true">→</span></a>
+          <a class="btn btn-ghost book-this" href="#booking" data-package="Full Detail ($150)"><span>Book Full Detail</span><span class="btn-arrow" aria-hidden="true">→</span></a>
         </article>
       </div>
 
@@ -267,8 +267,8 @@
                 <span class="pkg-body"><span class="pkg-name">Interior <em>Popular</em></span><span class="pkg-price">$85</span></span>
               </label>
               <label class="pkg">
-                <input type="radio" name="package" value="Express Detail ($100)">
-                <span class="pkg-body"><span class="pkg-name">Express</span><span class="pkg-price">$100</span></span>
+                <input type="radio" name="package" value="Full Detail ($150)">
+                <span class="pkg-body"><span class="pkg-name">Full Detail</span><span class="pkg-price">$150</span></span>
               </label>
             </div>
           </fieldset>
@@ -288,12 +288,14 @@
               <div class="times">
                 <p class="times-label">Preferred time</p>
                 <div class="time-grid" id="timeGrid" role="radiogroup" aria-label="Preferred time">
-                  <button type="button" class="time-slot" role="radio" aria-checked="false" data-time="9:00 AM">9:00 AM</button>
-                  <button type="button" class="time-slot" role="radio" aria-checked="false" data-time="11:00 AM">11:00 AM</button>
-                  <button type="button" class="time-slot" role="radio" aria-checked="false" data-time="1:00 PM">1:00 PM</button>
-                  <button type="button" class="time-slot" role="radio" aria-checked="false" data-time="3:00 PM">3:00 PM</button>
+                  <button type="button" class="time-slot" role="radio" aria-checked="false" data-time="5:30 AM" data-days="weekday" hidden>5:30 AM</button>
+                  <button type="button" class="time-slot" role="radio" aria-checked="false" data-time="9:00 AM" data-days="weekend" hidden>9:00 AM</button>
+                  <button type="button" class="time-slot" role="radio" aria-checked="false" data-time="11:00 AM" data-days="weekend" hidden>11:00 AM</button>
+                  <button type="button" class="time-slot" role="radio" aria-checked="false" data-time="1:00 PM" data-days="weekend" hidden>1:00 PM</button>
+                  <button type="button" class="time-slot" role="radio" aria-checked="false" data-time="3:00 PM" data-days="weekend" hidden>3:00 PM</button>
+                  <button type="button" class="time-slot" role="radio" aria-checked="false" data-time="5:00 PM" data-days="all" hidden>5:00 PM</button>
                 </div>
-                <p class="times-note">Open all week. Exact time confirmed by text.</p>
+                <p class="times-note" id="timesNote">Pick a date to see available times.</p>
               </div>
             </div>
             <input type="hidden" id="date" name="date">
@@ -417,7 +419,7 @@
         </details>
         <details class="faq-item">
           <summary>How long does a detail take?<span class="faq-icon" aria-hidden="true"></span></summary>
-          <div class="faq-answer"><p>It depends on the package and your vehicle's condition. As a rough guide: an Exterior Detail runs about 45–60 minutes, an Interior Detail about 60–75 minutes, and an Express Detail around 30–45 minutes for a quick full-car refresh. We'll give you a clearer estimate when you book.</p></div>
+          <div class="faq-answer"><p>It depends on the package and your vehicle's condition. As a rough guide: an Exterior Detail runs about 45–60 minutes, an Interior Detail about 60–75 minutes, and a Full Detail about 2–3 hours for the complete inside-and-out treatment. We'll give you a clearer estimate when you book.</p></div>
         </details>
         <details class="faq-item">
           <summary>What areas do you serve?<span class="faq-icon" aria-hidden="true"></span></summary>

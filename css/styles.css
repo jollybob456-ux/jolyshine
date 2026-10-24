@@ -1074,3 +1074,5 @@ body::after {
   html { scroll-behavior: auto; }
   .marquee-track, .reviews-glow, .radar-sweep, .chrome-text, .cta-band-inner::before, .plan-featured::before { animation: none !important; }
 }
+
+.time-slot[hidden] { display: none; }

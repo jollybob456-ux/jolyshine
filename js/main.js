@@ -636,12 +636,30 @@
       var prev = $('.cal-day.is-selected', grid);
       if (prev) { prev.classList.remove('is-selected'); prev.removeAttribute('aria-pressed'); }
       b.classList.add('is-selected'); b.setAttribute('aria-pressed', 'true');
+      updateSlots();
       updateSummary('date');
     });
     renderCal();
 
     /* Time slots */
     var slots = $$('.time-slot');
+    var timesNote = $('#timesNote');
+    // Mon–Fri: 5:30 AM & 5:00 PM only. Sat/Sun: daytime slots plus 5:00 PM.
+    function updateSlots() {
+      var dow = selected.getDay(), weekend = dow === 0 || dow === 6;
+      var keepTime = timeInput.value, stillValid = false;
+      slots.forEach(function (s) {
+        var d = s.dataset.days;
+        var show = d === 'all' || (weekend ? d === 'weekend' : d === 'weekday');
+        s.hidden = !show;
+        if (show && s.dataset.time === keepTime) stillValid = true;
+      });
+      if (!stillValid) {
+        timeInput.value = '';
+        slots.forEach(function (s) { s.classList.remove('is-selected'); s.setAttribute('aria-checked', 'false'); });
+      }
+      if (timesNote) timesNote.textContent = weekend ? 'Weekend times. Exact time confirmed by text.' : 'Weekday times (Mon–Fri). Exact time confirmed by text.';
+    }
     slots.forEach(function (slot) {
       slot.addEventListener('click', function () {
         slots.forEach(function (s) { s.classList.remove('is-selected'); s.setAttribute('aria-checked', 'false'); });
@@ -747,7 +765,8 @@
     $('#bookAnother').addEventListener('click', function () {
       form.reset();
       selected = null; dateInput.value = ''; timeInput.value = '';
-      slots.forEach(function (s) { s.classList.remove('is-selected'); s.setAttribute('aria-checked', 'false'); });
+      slots.forEach(function (s) { s.classList.remove('is-selected'); s.setAttribute('aria-checked', 'false'); s.hidden = true; });
+      if (timesNote) timesNote.textContent = 'Pick a date to see available times.';
       view = new Date(today.getFullYear(), today.getMonth(), 1);
       renderCal();
       updateSummary();
