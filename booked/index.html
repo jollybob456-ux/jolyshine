@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800;900&family=Jost:wght@300;400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/styles.css?v=6">
+  <link rel="stylesheet" href="/css/styles.css?v=7">
 </head>
 <body class="city-page">
   <header class="city-nav">
@@ -38,8 +38,19 @@
       var id = new URLSearchParams(location.search).get('b'), tries = 0;
       var title = document.getElementById('bookedTitle'), text = document.getElementById('bookedText');
       function show(a, b) { title.textContent = a; text.textContent = b; document.title = a + ' | JolyShine'; }
+      // Google counts a booking when its tag loads here, so it loads once per paid booking or sign-up.
+      function count(key) {
+        try { if (localStorage.getItem('counted_' + key)) return; localStorage.setItem('counted_' + key, '1'); } catch (e) {}
+        window.dataLayer = window.dataLayer || [];
+        window.gtag = function () { dataLayer.push(arguments); };
+        gtag('js', new Date());
+        var t = document.createElement('script');
+        t.async = true; t.src = 'https://www.googletagmanager.com/gtm.js?id=GTM-M4VNBBQF';
+        document.head.appendChild(t);
+      }
       function check() {
         fetch(API, { method: 'POST', body: JSON.stringify({ plan: 'confirm', b: id }) }).then(function (r) { return r.json(); }).then(function (r) {
+          if (r.ok) count(id);
           if (r.ok) show("You're booked", r.text + ". We'll come to you. You pay the full price after the detail, and then we refund your $15 deposit.");
           else if (r.error === 'gone') show('This booking is not active', 'The time was released because the deposit was not paid. You can book again, or call or text us.');
           else again();
@@ -49,7 +60,14 @@
         if (++tries < 6) return setTimeout(check, 3000);
         show('We are still checking', "We haven't seen your deposit yet. If you paid, your time is safe and we'll confirm it soon. Call or text us if you're unsure.");
       }
-      if (id) check(); else show('No booking found', 'Book a detail from our home page, or call or text us.');
+      var plan = new URLSearchParams(location.search).get('plan');
+      if (/^(exterior|interior|full)$/.test(plan)) {
+        show('Thanks for signing up', 'Next, pick a time for your first detail. Use the phone number you gave at checkout.');
+        var go = document.querySelector('.city-hero .btn-primary');
+        go.href = '/?member=' + plan + '&ok=1#booking';
+        go.querySelector('span').textContent = 'Book My First Detail';
+        count('plan_' + plan + '_' + new Date().toDateString());
+      } else if (id) check(); else show('No booking found', 'Book a detail from our home page, or call or text us.');
     })();
   </script>
   <footer class="footer">
@@ -71,6 +89,7 @@
         <p>Sat &amp; Sun: 9:00 AM–8:00 PM</p>
       </div>
     </div>
+    <p class="footer-legal">We use Google tools to see which ads lead to bookings. <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener">How Google uses this data</a></p>
     <p class="footer-legal">© <span id="year">2026</span> JolyShine. All rights reserved.</p>
   </footer>
   <!-- Floating book button -->

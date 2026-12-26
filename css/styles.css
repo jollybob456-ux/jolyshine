@@ -769,6 +769,8 @@ body::after {
 .footer-links a { color: var(--silver); font-size: .9rem; transition: color .25s; }
 .footer-links a:hover { color: var(--silver-hi); }
 .footer-legal { max-width: var(--max); margin: 36px auto 0; padding-top: 22px; border-top: 1px solid var(--line); font-size: .78rem; color: var(--muted); }
+.footer-legal + .footer-legal { margin-top: 8px; padding-top: 0; border-top: 0; }
+.footer-legal a { text-decoration: underline; }
 
 /* ---------- Final CTA band ---------- */
 .cta-band { padding: 0 var(--gutter) clamp(80px, 12vw, 140px); }
