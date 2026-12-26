@@ -9,7 +9,8 @@ var CONFIG = {
   calendarId: 'primary',      // or the ID of a separate "JolyShine" calendar
   notifyEmail: '',            // blank = the Google account that owns this script
   timeZone: 'America/Chicago',
-  travelMinutes: 45,          // gap kept between jobs
+  travelMinutes: 30,          // gap kept between jobs
+  stepMinutes: 30,            // a start time is offered this often
   minNoticeHours: 12,         // no bookings sooner than this
   bookAheadDays: 90,
   maxPerPhone: 2,             // upcoming bookings allowed per phone number
@@ -18,9 +19,9 @@ var CONFIG = {
     interior: { name: 'Interior Detail ($119)', minutes: 90 },
     full: { name: 'Full Detail ($199)', minutes: 180 }
   },
-  // Start times, and when each working block ends. Jobs must finish by the end.
-  weekday: [{ end: '07:30', starts: ['05:30'] }, { end: '19:30', starts: ['17:00'] }],
-  weekend: [{ end: '19:30', starts: ['09:00', '11:00', '13:00', '15:00', '17:00'] }],
+  // First and last start time of each working block, and when the block ends. Jobs must finish by the end.
+  weekday: [{ first: '05:30', last: '05:30', end: '07:30' }, { first: '17:00', last: '17:00', end: '20:00' }], // school days
+  weekend: [{ first: '09:00', last: '17:00', end: '20:00' }],
   // School breaks: weekdays from the first to the last date (included) use the weekend times.
   breaks: [{ from: '2026-12-26', to: '2027-01-04' }]
 };
@@ -111,13 +112,14 @@ function openSlots_(date, key, busy) {
   var p = date.split('-'), dow = new Date(Date.UTC(+p[0], p[1] - 1, +p[2])).getUTCDay(), out = [];
   var free = dow === 0 || dow === 6 || CONFIG.breaks.some(function (b) { return date >= b.from && date <= b.to; });
   (free ? CONFIG.weekend : CONFIG.weekday).forEach(function (block) {
-    var close = at_(date, block.end).getTime();
-    block.starts.forEach(function (t) {
+    var close = at_(date, block.end).getTime(), last = mins_(block.last);
+    for (var m = mins_(block.first); m <= last; m += CONFIG.stepMinutes) {
+      var t = ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + m % 60).slice(-2);
       var s = at_(date, t).getTime(), f = s + minutes * 6e4;
-      if (f > close || s < now + CONFIG.minNoticeHours * 36e5 || s > now + CONFIG.bookAheadDays * 864e5) return;
-      if (busy.some(function (x) { return s < x[1] + gap && f + gap > x[0]; })) return;
+      if (f > close || s < now + CONFIG.minNoticeHours * 36e5 || s > now + CONFIG.bookAheadDays * 864e5) continue;
+      if (busy.some(function (x) { return s < x[1] + gap && f + gap > x[0]; })) continue;
       out.push(t);
-    });
+    }
   });
   return out;
 }
@@ -138,6 +140,7 @@ function calendar_() {
   if (!c) throw new Error('Calendar not found: ' + CONFIG.calendarId);
   return c;
 }
+function mins_(t) { return +t.slice(0, 2) * 60 + +t.slice(3); }
 function at_(date, time) { return Utilities.parseDate(date + ' ' + time, CONFIG.timeZone, 'yyyy-MM-dd HH:mm'); }
 function validDate_(s) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
