@@ -20,7 +20,9 @@ var CONFIG = {
   },
   // Start times, and when each working block ends. Jobs must finish by the end.
   weekday: [{ end: '07:30', starts: ['05:30'] }, { end: '19:30', starts: ['17:00'] }],
-  weekend: [{ end: '19:30', starts: ['09:00', '11:00', '13:00', '15:00', '17:00'] }]
+  weekend: [{ end: '19:30', starts: ['09:00', '11:00', '13:00', '15:00', '17:00'] }],
+  // School breaks: weekdays from the first to the last date (included) use the weekend times.
+  breaks: [{ from: '2026-12-26', to: '2027-01-04' }]
 };
 
 function doGet(e) {
@@ -106,7 +108,8 @@ function sendEmails_(b, pkg, start) {
 function openSlots_(date, key, busy) {
   var minutes = CONFIG.packages[key].minutes, gap = CONFIG.travelMinutes * 6e4, now = Date.now();
   var p = date.split('-'), dow = new Date(Date.UTC(+p[0], p[1] - 1, +p[2])).getUTCDay(), out = [];
-  (dow === 0 || dow === 6 ? CONFIG.weekend : CONFIG.weekday).forEach(function (block) {
+  var free = dow === 0 || dow === 6 || CONFIG.breaks.some(function (b) { return date >= b.from && date <= b.to; });
+  (free ? CONFIG.weekend : CONFIG.weekday).forEach(function (block) {
     var close = at_(date, block.end).getTime();
     block.starts.forEach(function (t) {
       var s = at_(date, t).getTime(), f = s + minutes * 6e4;
