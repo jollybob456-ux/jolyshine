@@ -1025,3 +1025,5 @@ body::after {
 .review-quote figcaption { color: var(--chrome); font-size: .92rem; font-weight: 500; }
 .review-quote figcaption span { display: block; color: var(--muted); font-size: .8rem; font-weight: 400; }
 @media (max-width: 800px) { .review-quotes { grid-template-columns: 1fr; } }
+
+.hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
