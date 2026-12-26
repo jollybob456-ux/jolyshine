@@ -771,7 +771,11 @@
       // Sent as plain text because Apps Script can't answer a CORS preflight.
       api(BOOKING_API, { method: 'POST', body: JSON.stringify(data) }, 45000).then(function (r) {
         btn.classList.remove('is-sending');
-        if (r.ok) {
+        if (r.ok && data.plan === 'once') {
+          // A page of its own, so ads can count new bookings.
+          try { sessionStorage.setItem('jolyBooked', currentPackage() + ', ' + booked + ". We'll come to you."); } catch (e) {}
+          location.href = '/booked/';
+        } else if (r.ok) {
           $('#doneText').textContent = currentPackage() + ', ' + booked + '. We\'ll come to you. Need to change it? Call or text (945) 248-1256.' +
             (data.plan === 'member' ? ' Prepaid details left: ' + r.left + '.' : '');
           form.hidden = true;
