@@ -1043,3 +1043,6 @@ body::after {
 .plan-terms label { display: grid; grid-template-columns: 22px 1fr; gap: 12px; cursor: pointer; }
 .plan-terms input { width: 22px; height: 22px; margin: 0; accent-color: var(--silver); }
 .plan-terms input:focus-visible { outline: 2px solid var(--silver-hi); outline-offset: 2px; }
+#onceSteps { display: contents; }
+#onceSteps[hidden], .plan-terms [hidden] { display: none; }
+.plan-terms .btn { justify-self: start; }
