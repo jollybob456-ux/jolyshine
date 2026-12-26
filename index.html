@@ -37,9 +37,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800;900&family=Jost:wght@300;400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=7">
+  <link rel="stylesheet" href="css/styles.css?v=8">
   <script>document.documentElement.classList.add('js');</script>
-  <script src="js/main.js?v=8" defer></script>
+  <script src="js/main.js?v=9" defer></script>
 </head>
 <body>
 
@@ -330,9 +330,10 @@
               </div>
             </div>
             <div class="field">
-              <input type="email" id="email" name="email" placeholder=" " autocomplete="email">
-              <label for="email">Email for your confirmation (optional)</label>
+              <input type="email" id="email" name="email" placeholder=" " autocomplete="email" required>
+              <label for="email">Email</label>
             </div>
+            <p class="field-note">We email your confirmation, a reminder the day before, and one review request after.</p>
             <div class="hp" aria-hidden="true"><label>Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
             <div class="field">
               <textarea id="message" name="message" placeholder=" " rows="3"></textarea>
