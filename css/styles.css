@@ -1032,6 +1032,8 @@ body::after {
 .price-once { margin: -14px 0 24px; color: var(--chrome); font-size: .95rem; }
 .plan-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
 .plan-pick label { position: relative; cursor: pointer; }
+#memberPick { grid-column: 1 / -1; }
+#memberPick[hidden] { display: none; }
 .plan-pick input { position: absolute; opacity: 0; pointer-events: none; }
 .plan-pick span { display: block; height: 100%; padding: 14px 18px; border: 1px solid var(--line); color: var(--chrome); font-size: .9rem; transition: border-color .3s, background-color .3s; }
 .plan-pick strong { display: block; color: var(--cream); font-size: 1.05rem; font-weight: 600; }

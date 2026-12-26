@@ -23,9 +23,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800;900&family=Jost:wght@300;400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=4">
+  <link rel="stylesheet" href="css/styles.css?v=5">
   <script>document.documentElement.classList.add('js');</script>
-  <script src="js/main.js?v=4" defer></script>
+  <script src="js/main.js?v=5" defer></script>
 </head>
 <body>
 
@@ -245,6 +245,7 @@
             <div class="plan-pick">
               <label><input type="radio" name="plan" value="monthly" checked><span><strong>Monthly plan</strong> 2 details, billed every 2 months</span></label>
               <label><input type="radio" name="plan" value="once"><span><strong>One time</strong> Just this visit</span></label>
+              <label id="memberPick" hidden><input type="radio" name="plan" value="member"><span><strong>I have a plan</strong> Book a detail you already paid for</span></label>
             </div>
             <div class="pkg-grid">
               <label class="pkg">
@@ -266,6 +267,7 @@
             <p id="planText"></p>
             <p id="planHow"></p>
             <a class="btn btn-primary" id="planStart" href="tel:9452481256"><span></span></a>
+            <p class="plan-error" id="planError" role="status" hidden>We couldn't open the sign-up page. Please try again, or text <a href="sms:+19452481256">(945) 248-1256</a>.</p>
           </div>
 
           <div id="onceSteps">
@@ -300,7 +302,7 @@
               </div>
               <div class="field">
                 <input type="tel" id="phone" name="phone" placeholder=" " autocomplete="tel" required>
-                <label for="phone">Phone number</label>
+                <label for="phone" id="phoneLabel">Phone number</label>
               </div>
             </div>
             <div class="field-row">
@@ -336,7 +338,7 @@
             <span class="btn-label">Book This Time</span>
             <span class="btn-spinner" aria-hidden="true"></span>
           </button>
-          <p class="form-note">We come to you, so please have a water spigot and a power outlet available. You pay after the detail. Questions? Call or text <a href="tel:9452481256">(945) 248-1256</a>.</p>
+          <p class="form-note">We come to you, so please have a water spigot and a power outlet available. <span id="payNote">You pay after the detail.</span> Questions? Call or text <a href="tel:9452481256">(945) 248-1256</a>.</p>
           </div>
         </form>
 

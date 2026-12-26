@@ -19,6 +19,10 @@ var CONFIG = {
     interior: { name: 'Interior Detail ($119)', minutes: 90 },
     full: { name: 'Full Detail ($199)', minutes: 180 }
   },
+  // Prepaid plans in Square: 2 details, billed every 2 months. Unused details last one extra period.
+  plans: { exterior: 13800, interior: 15800, full: 25800 }, // cents per bill
+  detailsPerBill: 2,
+  monthsPerBill: 2,
   // First and last start time of each working block, and when the block ends. Jobs must finish by the end.
   weekday: [{ first: '17:00', last: '17:00', end: '20:00' }], // school days
   weekend: [{ first: '09:00', last: '17:00', end: '20:00' }],
@@ -43,8 +47,10 @@ function doPost(e) {
   var lock = LockService.getScriptLock();
   try {
     var d = JSON.parse(e.postData.contents);
-    if (d.plan === 'monthly') return json_({ ok: false, error: 'invalid' }); // prepaid plans aren't sold through this form
     if (d.website) return json_({ ok: false, error: 'invalid' }); // hidden field only bots fill in
+    if (d.plan === 'signup') return json_(signUp_(clean_(d.pkg, 20)));
+    if (d.plan !== 'once' && d.plan !== 'member') return json_({ ok: false, error: 'invalid' });
+    var member = d.plan === 'member';
     var b = {
       id: clean_(d.requestId, 60), pkg: clean_(d.pkg, 20), date: clean_(d.date, 10), time: clean_(d.time, 5),
       name: clean_(d.name, 80), phone: clean_(d.phone, 30), email: clean_(d.email, 120),
@@ -54,6 +60,9 @@ function doPost(e) {
     if (!CONFIG.packages.hasOwnProperty(b.pkg) || !validDate_(b.date) || !b.name || !b.address || digits.length !== 10) {
       return json_({ ok: false, error: 'invalid' });
     }
+
+    var grants = member ? paidDetails_(digits, b.pkg) : null; // asks Square, so done before the lock
+    if (member && !grants.length) return json_({ ok: false, error: 'not_member' });
 
     // One booking at a time: the check and the save below can't overlap with another customer's.
     if (!lock.tryLock(20000)) return json_({ ok: false, error: 'server' });
@@ -66,23 +75,36 @@ function doPost(e) {
     var mine = cal.getEvents(now, new Date(now.getTime() + (CONFIG.bookAheadDays + 2) * 864e5)).filter(function (ev) {
       return String(ev.getDescription()).indexOf(tag) >= 0;
     });
-    if (mine.length >= CONFIG.maxPerPhone) return json_({ ok: false, error: 'limit' });
+    if (!member && mine.length >= CONFIG.maxPerPhone) return json_({ ok: false, error: 'limit' });
 
-    var pkg = CONFIG.packages[b.pkg], start = at_(b.date, b.time), end = new Date(start.getTime() + pkg.minutes * 6e4);
+    var planTag = 'Plan ID: ' + digits + ' ' + b.pkg, left = 0;
+    if (member) {
+      var used = usedDates_(planTag, grants), before = assign_(grants, used), after = assign_(grants, used.concat(b.date));
+      if (after.count <= before.count) return json_({ ok: false, error: 'no_credits' });
+      left = after.left;
+    }
+
+    var pkg = { name: CONFIG.packages[b.pkg].name, minutes: CONFIG.packages[b.pkg].minutes };
+    if (member) pkg.name = pkg.name.split(' (')[0] + ' (PREPAID)';
+    var start = at_(b.date, b.time), end = new Date(start.getTime() + pkg.minutes * 6e4);
     cal.createEvent('JolyShine: ' + pkg.name + ' - ' + b.name, start, end, {
       location: b.address,
       description: ['Phone: ' + b.phone, 'Email: ' + (b.email || '-'), 'Vehicle: ' + (b.vehicle || '-'),
-        'Notes: ' + (b.notes || '-'), '', 'Booked on jolyshine.com', tag].join('\n')
+        'Notes: ' + (b.notes || '-'), '', 'Booked on jolyshine.com', tag].concat(member ? [planTag] : []).join('\n')
     });
     // Remember it briefly in case the calendar takes a moment to show the new event.
     var holds = JSON.parse(cache.get('hold_' + b.date) || '[]');
     holds.push([start.getTime(), end.getTime()]);
     cache.put('hold_' + b.date, JSON.stringify(holds), 60);
     if (b.id) cache.put('req_' + b.id, '1', 21600);
+    if (member) {
+      var recent = JSON.parse(cache.get(planTag) || '[]');
+      cache.put(planTag, JSON.stringify(recent.concat([[start.getTime(), b.date]])), 60);
+    }
     lock.releaseLock();
 
-    sendEmails_(b, pkg, start);
-    return json_({ ok: true });
+    sendEmails_(b, pkg, start, member);
+    return json_({ ok: true, left: left });
   } catch (err) {
     console.error(err);
     return json_({ ok: false, error: 'server' });
@@ -92,7 +114,7 @@ function doPost(e) {
 }
 
 /* The booking is already saved here, so an email problem must never turn it into an error. */
-function sendEmails_(b, pkg, start) {
+function sendEmails_(b, pkg, start, member) {
   var when = Utilities.formatDate(start, CONFIG.timeZone, "EEEE, MMMM d 'at' h:mm a");
   try {
     MailApp.sendEmail(CONFIG.notifyEmail || Session.getEffectiveUser().getEmail(), 'New booking: ' + when,
@@ -102,7 +124,8 @@ function sendEmails_(b, pkg, start) {
   try {
     MailApp.sendEmail({ to: b.email, name: 'JolyShine', subject: 'Your JolyShine detail is booked', body:
       'You\'re booked!\n\n' + pkg.name + '\n' + when + '\n\n' +
-      'Please have a water spigot and a power outlet available. You pay after the detail is done.\n\n' +
+      'Please have a water spigot and a power outlet available. ' +
+      (member ? 'This one is already paid for with your plan.' : 'You pay after the detail is done.') + '\n\n' +
       'Need to change or cancel? Call or text (945) 248-1256.\n\nJolyShine\nhttps://jolyshine.com' });
   } catch (err) { console.error(err); }
 }
@@ -133,6 +156,104 @@ function busyTimes_(date) {
     return ev.isAllDayEvent() ? [from, from + 24 * 36e5] : [ev.getStartTime().getTime(), ev.getEndTime().getTime()];
   });
   return list.concat(JSON.parse(CacheService.getScriptCache().get('hold_' + date) || '[]'));
+}
+
+/* ---------- Square prepaid plans ---------- */
+/* Script properties: SQUARE_TOKEN (added by hand, never put it in this file) and SQUARE_SETUP (written by setupSquare). */
+function sq_(method, path, body) {
+  var token = PropertiesService.getScriptProperties().getProperty('SQUARE_TOKEN');
+  if (!token) throw new Error('SQUARE_TOKEN is missing');
+  var r = UrlFetchApp.fetch('https://connect.squareup.com/v2/' + path, {
+    method: method, contentType: 'application/json', muteHttpExceptions: true,
+    headers: { Authorization: 'Bearer ' + token.trim(), 'Square-Version': '2026-12-16' },
+    payload: body ? JSON.stringify(body) : undefined
+  });
+  if (r.getResponseCode() >= 300) throw new Error('Square ' + path + ': ' + r.getResponseCode() + ' ' + r.getContentText().slice(0, 600));
+  return JSON.parse(r.getContentText());
+}
+function squareSetup_() {
+  var s = PropertiesService.getScriptProperties().getProperty('SQUARE_SETUP');
+  if (!s) throw new Error('Run setupSquare first');
+  return JSON.parse(s);
+}
+
+/* A fresh Square checkout page for one customer. */
+function signUp_(key) {
+  if (!CONFIG.plans.hasOwnProperty(key)) return { ok: false, error: 'invalid' };
+  var s = squareSetup_(), name = CONFIG.packages[key].name.split(' (')[0];
+  var r = sq_('post', 'online-checkout/payment-links', {
+    idempotency_key: Utilities.getUuid(),
+    quick_pay: {
+      name: 'JolyShine plan: ' + CONFIG.detailsPerBill + ' ' + name + 's, billed every ' + CONFIG.monthsPerBill + ' months until canceled',
+      price_money: { amount: CONFIG.plans[key], currency: 'USD' }, location_id: s.location
+    },
+    checkout_options: { subscription_plan_id: s.variations[key], redirect_url: 'https://jolyshine.com/?member=' + key }
+  });
+  return { ok: true, url: r.payment_link.url };
+}
+
+/* Every paid bill gives 2 details. They can be used from the start of that period until the end of the next one. */
+function paidDetails_(digits, key) {
+  var s = squareSetup_(), grants = [];
+  var people = (sq_('post', 'customers/search', { query: { filter: { phone_number: { exact: '+1' + digits } } } }).customers || [])
+    .filter(function (c) { return String(c.phone_number || '').replace(/\D/g, '').slice(-10) === digits; });
+  if (!people.length) return grants;
+  var subs = sq_('post', 'subscriptions/search', { query: { filter: { customer_ids: people.map(function (c) { return c.id; }) } } }).subscriptions || [];
+  subs.forEach(function (sub) {
+    if (sub.plan_variation_id !== s.variations[key] || sub.status === 'PENDING' || !sub.start_date) return;
+    var starts = [sub.start_date], next;
+    while ((next = addMonths_(sub.start_date, starts.length * CONFIG.monthsPerBill)) < (sub.charged_through_date || '')) starts.push(next);
+    // Newest bills first: each one that isn't fully paid takes its period away.
+    (sub.invoice_ids || []).slice(0, 3).forEach(function (id) {
+      if (sq_('get', 'invoices/' + encodeURIComponent(id)).invoice.status !== 'PAID') starts.pop();
+    });
+    starts.forEach(function (from) { grants.push({ from: from, until: addMonths_(from, CONFIG.monthsPerBill * 2) }); });
+  });
+  return grants.sort(function (a, b) { return a.until < b.until ? -1 : a.until > b.until ? 1 : 0; });
+}
+/* Dates of the prepaid details already on the calendar. Deleting an event gives the detail back. */
+function usedDates_(planTag, grants) {
+  var from = at_(grants[0].from, '00:00'), to = new Date(Date.now() + (CONFIG.bookAheadDays + 2) * 864e5), seen = {};
+  calendar_().getEvents(from, to).forEach(function (ev) {
+    if (String(ev.getDescription()).split('\n').indexOf(planTag) >= 0) seen[ev.getStartTime().getTime()] = day_(ev.getStartTime());
+  });
+  JSON.parse(CacheService.getScriptCache().get(planTag) || '[]').forEach(function (x) { seen[x[0]] = x[1]; });
+  return Object.keys(seen).map(function (k) { return seen[k]; });
+}
+/* Matches dates to paid details, using the ones that run out first. */
+function assign_(grants, dates) {
+  var room = grants.map(function () { return CONFIG.detailsPerBill; }), count = 0, today = day_(new Date());
+  dates.slice().sort().forEach(function (date) {
+    for (var i = 0; i < grants.length; i++) {
+      if (room[i] && date >= grants[i].from && date < grants[i].until) { room[i]--; count++; return; }
+    }
+  });
+  return { count: count, left: room.reduce(function (sum, n, i) { return sum + (grants[i].until > today ? n : 0); }, 0) };
+}
+function addMonths_(date, n) {
+  var p = date.split('-').map(Number), last = new Date(Date.UTC(p[0], p[1] + n, 0)).getUTCDate();
+  return new Date(Date.UTC(p[0], p[1] - 1 + n, Math.min(p[2], last))).toISOString().slice(0, 10);
+}
+function day_(d) { return Utilities.formatDate(d, CONFIG.timeZone, 'yyyy-MM-dd'); }
+
+/** Run this once after adding SQUARE_TOKEN. It creates the three plans in Square. Running it again changes nothing. */
+function setupSquare() {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty('SQUARE_SETUP')) return console.log('Already set up: ' + props.getProperty('SQUARE_SETUP'));
+  var places = (sq_('get', 'locations').locations || []).filter(function (l) { return l.status === 'ACTIVE'; });
+  if (places.length !== 1) throw new Error('Expected 1 active Square location, found ' + places.length + ': ' + places.map(function (l) { return l.name; }).join(', '));
+  var objects = [{ type: 'SUBSCRIPTION_PLAN', id: '#plan', present_at_all_locations: true, subscription_plan_data: { name: 'JolyShine prepaid plan', all_items: false } }];
+  Object.keys(CONFIG.plans).forEach(function (key) {
+    objects.push({ type: 'SUBSCRIPTION_PLAN_VARIATION', id: '#' + key, present_at_all_locations: true, subscription_plan_variation_data: {
+      name: '2 ' + CONFIG.packages[key].name.split(' (')[0] + 's every 2 months', subscription_plan_id: '#plan',
+      phases: [{ cadence: 'EVERY_TWO_MONTHS', ordinal: 0, pricing: { type: 'STATIC', price_money: { amount: CONFIG.plans[key], currency: 'USD' } } }]
+    } });
+  });
+  var ids = {}, r = sq_('post', 'catalog/batch-upsert', { idempotency_key: 'jolyshine-plans-1', batches: [{ objects: objects }] });
+  r.id_mappings.forEach(function (m) { ids[m.client_object_id.slice(1)] = m.object_id; });
+  delete ids.plan;
+  props.setProperty('SQUARE_SETUP', JSON.stringify({ location: places[0].id, variations: ids }));
+  console.log('Plans created at ' + places[0].name + ': ' + JSON.stringify(ids));
 }
 
 function calendar_() {

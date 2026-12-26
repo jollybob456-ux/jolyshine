@@ -497,8 +497,8 @@
 
   /* ---------- Booking form ---------- */
   // Web app URL from booking/README.md. Open times and bookings come from here.
-  // Square sign-up links for the prepaid plans. While one is blank, customers are asked to text instead.
-  var PLAN_LINKS = { exterior: '', interior: '', full: '' };
+  // Prepaid plans through Square. While this is false, customers are asked to text instead.
+  var PLANS_ON = true;
   var BOOKING_API = 'https://script.google.com/macros/s/AKfycbyTOw7GbJFBNuhZlB582E6ZIQFEoHOXzwY1J1gX5FoZ5eomITdqx8HrUSCbY46Q_gKi/exec';
 
   function booking() {
@@ -651,28 +651,47 @@
     /* Summary + step completion */
     function chosen() { return radios.filter(function (x) { return x.checked; })[0]; }
     function isMonthly() { return form.elements.plan.value === 'monthly'; }
+    function isMember() { return form.elements.plan.value === 'member'; }
     function currentPackage() {
       var r = chosen();
-      return r ? r.value + ' (' + (isMonthly() ? '$' + r.dataset.monthly + ' a month' : '$' + r.dataset.once) + ')' : '';
+      return r ? r.value + ' (' + (isMember() ? 'prepaid' : isMonthly() ? '$' + r.dataset.monthly + ' a month' : '$' + r.dataset.once) + ')' : '';
     }
 
     /* Monthly plan: 2 details paid up front, billed every 2 months */
     function updatePlan() {
       var monthly = isMonthly(), r = chosen(), start = $('#planStart');
-      radios.forEach(function (x) { $('.pkg-price', x.closest('.pkg')).textContent = '$' + (monthly ? x.dataset.monthly : x.dataset.once); });
+      radios.forEach(function (x) { $('.pkg-price', x.closest('.pkg')).textContent = isMember() ? 'Paid' : '$' + (monthly ? x.dataset.monthly : x.dataset.once); });
+      $('#phoneLabel').textContent = isMember() ? 'Phone number you signed up with' : 'Phone number';
+      $('#payNote').textContent = isMember() ? 'This detail is already paid for with your plan.' : 'You pay after the detail.';
       $('#planTerms').hidden = !monthly;
       $('#onceSteps').hidden = monthly;
       if (!monthly) return;
       start.hidden = !r;
       $('#planHow').hidden = !r;
       if (!r) { $('#planText').textContent = 'Choose a package to see your plan.'; return; }
-      var total = '$' + r.dataset.monthly * 2, link = PLAN_LINKS[r.dataset.key];
+      var total = '$' + r.dataset.monthly * 2, link = PLANS_ON;
       $('#planText').textContent = 'You pay ' + total + ' today for 2 ' + r.value.toLowerCase() + 's ($' + r.dataset.monthly + ' each), then ' + total + ' every 2 months until you cancel.';
-      $('#planHow').textContent = link ? 'After you sign up, book each detail from the open times. There is nothing more to pay for it.'
+      $('#planHow').textContent = link ? 'After you sign up, book each detail from the open times. There is nothing more to pay for it. Unused details carry over for one more 2-month period.'
         : 'Text us to start your plan. After that, you pick the times for your details.';
       $('span', start).textContent = link ? 'Start for ' + total : 'Text (945) 248-1256 to start';
-      start.href = link || 'sms:+19452481256?&body=' + encodeURIComponent("Hi JolyShine, I'd like to start the " + r.value + ' monthly plan (' + total + ' every 2 months).');
+      start.href = link ? '#booking' : 'sms:+19452481256?&body=' + encodeURIComponent("Hi JolyShine, I'd like to start the " + r.value + ' monthly plan (' + total + ' every 2 months).');
     }
+    $('#memberPick').hidden = !PLANS_ON;
+    $('#planStart').addEventListener('click', function (e) {
+      if (!PLANS_ON) return;
+      e.preventDefault();
+      var start = this, key = currentKey();
+      if (!key || start.classList.contains('is-loading')) return;
+      start.classList.add('is-loading');
+      $('span', start).textContent = 'Opening secure checkout…';
+      $('#planError').hidden = true;
+      function reset() { start.classList.remove('is-loading'); updatePlan(); }
+      api(BOOKING_API, { method: 'POST', body: JSON.stringify({ plan: 'signup', pkg: key }) }, 45000).then(function (r) {
+        if (!r.ok || !/^https:\/\/([a-z0-9-]+\.)*(square\.link|squareup\.com|square\.site)\//.test(r.url)) throw new Error('signup');
+        location.href = r.url;
+        setTimeout(reset, 4000);
+      }).catch(function () { reset(); $('#planError').hidden = false; });
+    });
     $$('input[name="plan"]', form).forEach(function (x) { x.addEventListener('change', function () { updateSummary('package'); }); });
     function currentKey() {
       var r = radios.filter(function (x) { return x.checked; })[0];
@@ -740,7 +759,7 @@
       status.className = 'form-status';
 
       var booked = selected.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) + ' at ' + label(timeInput.value);
-      var data = { pkg: currentKey(), date: dateInput.value, time: timeInput.value, plan: 'once' };
+      var data = { pkg: currentKey(), date: dateInput.value, time: timeInput.value, plan: isMember() ? 'member' : 'once' };
       ['name', 'phone', 'email', 'vehicle', 'address'].forEach(function (id) { data[id] = $('#' + id).value.trim(); });
       data.notes = $('#message').value.trim();
       data.website = form.elements.website.value;
@@ -753,7 +772,8 @@
       api(BOOKING_API, { method: 'POST', body: JSON.stringify(data) }, 45000).then(function (r) {
         btn.classList.remove('is-sending');
         if (r.ok) {
-          $('#doneText').textContent = currentPackage() + ', ' + booked + '. We\'ll come to you. Need to change it? Call or text (945) 248-1256.';
+          $('#doneText').textContent = currentPackage() + ', ' + booked + '. We\'ll come to you. Need to change it? Call or text (945) 248-1256.' +
+            (data.plan === 'member' ? ' Prepaid details left: ' + r.left + '.' : '');
           form.hidden = true;
           done.hidden = false;
           done.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
@@ -762,6 +782,11 @@
             if ($('.time-slot', timeGrid)) timesNote.textContent = 'Someone just booked that time. Please pick another one.';
           });
           fail('Sorry, someone just booked that time. Please pick another one.', timeGrid);
+        } else if (r.error === 'not_member') {
+          $('#phone').closest('.field').classList.add('is-invalid');
+          fail("We couldn't find a paid plan for that phone number and package. Check both, or call or text (945) 248-1256.", blocks[2]);
+        } else if (r.error === 'no_credits') {
+          fail('Your plan has no prepaid details left for that date. Try another date, or book it as a one-time detail.', cal);
         } else if (r.error === 'limit') {
           fail('That phone number already has upcoming bookings. ' + CALL_US);
         } else if (r.error === 'invalid') {
@@ -773,6 +798,16 @@
       });
     });
 
+    // Square sends people back here after they sign up.
+    var joined = PLANS_ON && new URLSearchParams(location.search).get('member');
+    var joinedPkg = joined && radios.filter(function (x) { return x.dataset.key === joined; })[0];
+    if (joinedPkg) {
+      joinedPkg.checked = true;
+      $('#memberPick input').checked = true;
+      updateSummary();
+      timesNote.textContent = 'Thanks for signing up! Pick a date for your first detail.';
+      setTimeout(function () { $('#booking').scrollIntoView(); }, 300);
+    }
     updatePlan();
     $('#bookAnother').addEventListener('click', function () {
       form.reset();
