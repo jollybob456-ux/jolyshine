@@ -20,7 +20,7 @@ var CONFIG = {
     full: { name: 'Full Detail ($199)', minutes: 180 }
   },
   // First and last start time of each working block, and when the block ends. Jobs must finish by the end.
-  weekday: [{ first: '05:30', last: '05:30', end: '07:30' }, { first: '17:00', last: '17:00', end: '20:00' }], // school days
+  weekday: [{ first: '17:00', last: '17:00', end: '20:00' }], // school days
   weekend: [{ first: '09:00', last: '17:00', end: '20:00' }],
   // School breaks: weekdays from the first to the last date (included) use the weekend times.
   breaks: [{ from: '2026-12-26', to: '2027-01-04' }]
