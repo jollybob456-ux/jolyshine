@@ -497,7 +497,7 @@
 
   /* ---------- Booking form ---------- */
   // Web app URL from booking/README.md. Open times and bookings come from here.
-  var BOOKING_API = '';
+  var BOOKING_API = 'https://script.google.com/macros/s/AKfycbyTOw7GbJFBNuhZlB582E6ZIQFEoHOXzwY1J1gX5FoZ5eomITdqx8HrUSCbY46Q_gKi/exec';
 
   function booking() {
     var form = $('#bookingForm');
