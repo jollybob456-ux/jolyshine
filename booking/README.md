@@ -9,6 +9,13 @@ Use the Google account whose calendar you actually check.
 5. Click **Deploy > New deployment > Web app**. Set *Execute as* to **Me** and *Who has access* to **Anyone**. Click Deploy.
 6. Copy the web app URL (it ends in `/exec`) into `BOOKING_API` near the top of the booking section in `js/main.js`.
 
+## Deposits for one-time bookings
+
+- One-time bookings pay a $15 deposit on Square. The time shows as "HOLD" on the calendar for 20 minutes, and becomes a booking once the deposit is paid.
+- Add a time trigger for `checkDeposits` every 5 minutes (Apps Script > Triggers).
+- After each detail, open the deposit link in the booking email or calendar event and press refund or keep.
+- The amount, hold time and cancel window are in `CONFIG`. The website text also names them.
+
 ## Day to day
 
 - New bookings appear in your calendar and in your email.

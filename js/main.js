@@ -501,6 +501,8 @@
   var PLANS_ON = true;
   var BOOKING_API = 'https://script.google.com/macros/s/AKfycbyTOw7GbJFBNuhZlB582E6ZIQFEoHOXzwY1J1gX5FoZ5eomITdqx8HrUSCbY46Q_gKi/exec';
 
+  var SQUARE = /^https:\/\/([a-z0-9-]+\.)*(square\.link|squareup\.com|square\.site)\//;
+
   function booking() {
     var form = $('#bookingForm');
     if (!form) return;
@@ -662,7 +664,9 @@
       var monthly = isMonthly(), r = chosen(), start = $('#planStart');
       radios.forEach(function (x) { $('.pkg-price', x.closest('.pkg')).textContent = isMember() ? 'Paid' : '$' + (monthly ? x.dataset.monthly : x.dataset.once); });
       $('#phoneLabel').textContent = isMember() ? 'Phone used at sign-up' : 'Phone number';
-      $('#payNote').textContent = isMember() ? 'This detail is already paid for with your plan.' : 'You pay after the detail.';
+      $('#payNote').textContent = isMember() ? 'This detail is already paid for with your plan.'
+        : 'You pay a $15 deposit now and the full price after the detail. We refund the deposit once the detail is done, or if you cancel at least 24 hours ahead. We keep it for later cancellations and no-shows.';
+      $('.btn-submit .btn-label', form).textContent = isMember() ? 'Book This Time' : 'Pay $15 Deposit & Book';
       $('#planTerms').hidden = !monthly;
       $('#onceSteps').hidden = monthly;
       if (!monthly) return;
@@ -687,7 +691,7 @@
       $('#planError').hidden = true;
       function reset() { start.classList.remove('is-loading'); updatePlan(); }
       api(BOOKING_API, { method: 'POST', body: JSON.stringify({ plan: 'signup', pkg: key }) }, 45000).then(function (r) {
-        if (!r.ok || !/^https:\/\/([a-z0-9-]+\.)*(square\.link|squareup\.com|square\.site)\//.test(r.url)) throw new Error('signup');
+        if (!r.ok || !SQUARE.test(r.url)) throw new Error('signup');
         location.href = r.url;
         setTimeout(reset, 4000);
       }).catch(function () { reset(); $('#planError').hidden = false; });
@@ -772,9 +776,9 @@
       api(BOOKING_API, { method: 'POST', body: JSON.stringify(data) }, 45000).then(function (r) {
         btn.classList.remove('is-sending');
         if (r.ok && data.plan === 'once') {
-          // A page of its own, so ads can count new bookings.
-          try { sessionStorage.setItem('jolyBooked', currentPackage() + ', ' + booked + ". We'll come to you."); } catch (e) {}
-          location.href = '/booked/';
+          // Square takes the deposit, then sends the customer to /booked/. The time is held for 20 minutes.
+          if (!SQUARE.test(r.url)) throw new Error('deposit');
+          location.href = r.url;
         } else if (r.ok) {
           $('#doneText').textContent = currentPackage() + ', ' + booked + '. We\'ll come to you. Need to change it? Call or text (945) 248-1256.' +
             (data.plan === 'member' ? ' Prepaid details left: ' + r.left + '.' : '');
