@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>You're booked | JolyShine</title>
+  <title>Your booking | JolyShine</title>
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#0b0b0c">
   <link rel="icon" type="image/png" href="/assets/img/favicon.png">
@@ -19,8 +19,8 @@
   </header>
   <main>
     <section class="city-hero">
-      <h1>You're booked</h1>
-      <p id="bookedText">Your detail is on our schedule. We'll come to you.</p>
+      <h1 id="bookedTitle">Finishing your booking</h1>
+      <p id="bookedText" aria-live="polite">Checking your deposit. This takes a few seconds.</p>
       <p>Need to change it? Call or text (945) 248-1256.</p>
       <div class="cta-row">
         <a class="btn btn-primary btn-lg" href="sms:+19452481256"><span>Text JolyShine</span></a>
@@ -33,10 +33,24 @@
     </section>
   </main>
   <script>
-    try {
-      var t = sessionStorage.getItem('jolyBooked');
-      if (t) document.getElementById('bookedText').textContent = t;
-    } catch (e) {}
+    (function () {
+      var API = 'https://script.google.com/macros/s/AKfycbyTOw7GbJFBNuhZlB582E6ZIQFEoHOXzwY1J1gX5FoZ5eomITdqx8HrUSCbY46Q_gKi/exec';
+      var id = new URLSearchParams(location.search).get('b'), tries = 0;
+      var title = document.getElementById('bookedTitle'), text = document.getElementById('bookedText');
+      function show(a, b) { title.textContent = a; text.textContent = b; document.title = a + ' | JolyShine'; }
+      function check() {
+        fetch(API, { method: 'POST', body: JSON.stringify({ plan: 'confirm', b: id }) }).then(function (r) { return r.json(); }).then(function (r) {
+          if (r.ok) show("You're booked", r.text + ". We'll come to you. You pay the full price after the detail, and then we refund your $15 deposit.");
+          else if (r.error === 'gone') show('This booking is not active', 'The time was released because the deposit was not paid. You can book again, or call or text us.');
+          else again();
+        }).catch(again);
+      }
+      function again() {
+        if (++tries < 6) return setTimeout(check, 3000);
+        show('We are still checking', "We haven't seen your deposit yet. If you paid, your time is safe and we'll confirm it soon. Call or text us if you're unsure.");
+      }
+      if (id) check(); else show('No booking found', 'Book a detail from our home page, or call or text us.');
+    })();
   </script>
   <footer class="footer">
     <div class="footer-word" aria-hidden="true">JOLYSHINE</div>

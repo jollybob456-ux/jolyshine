@@ -21,6 +21,11 @@ var CONFIG = {
   },
   // Prepaid plans in Square: 2 details, billed every 2 months. Unused details last one extra period.
   plans: { exterior: 13800, interior: 15800, full: 25800 }, // cents per bill
+  // One-time bookings: refundable deposit, paid on Square before the booking is final.
+  deposit: 1500,              // cents
+  depositMinutes: 20,         // how long a time is held while the customer pays
+  cancelHours: 24,            // canceling at least this early gets the deposit back
+  webApp: 'https://script.google.com/macros/s/AKfycbyTOw7GbJFBNuhZlB582E6ZIQFEoHOXzwY1J1gX5FoZ5eomITdqx8HrUSCbY46Q_gKi/exec',
   detailsPerBill: 2,
   monthsPerBill: 2,
   // First and last start time of each working block, and when the block ends. Jobs must finish by the end.
@@ -32,6 +37,7 @@ var CONFIG = {
 
 function doGet(e) {
   try {
+    if (e && e.parameter && e.parameter.deposit) return depositPage_(e.parameter);
     var date = String((e && e.parameter && e.parameter.date) || '');
     if (!validDate_(date)) return json_({ ok: false, error: 'bad_date' });
     var busy = busyTimes_(date), slots = {};
@@ -46,9 +52,11 @@ function doGet(e) {
 function doPost(e) {
   var lock = LockService.getScriptLock();
   try {
+    if (e.parameter && e.parameter.deposit) return depositPage_(e.parameter);
     var d = JSON.parse(e.postData.contents);
     if (d.website) return json_({ ok: false, error: 'invalid' }); // hidden field only bots fill in
     if (d.plan === 'signup') return json_(signUp_(clean_(d.pkg, 20)));
+    if (d.plan === 'confirm') return json_(confirm_(clean_(d.b, 60)));
     if (d.plan !== 'once' && d.plan !== 'member') return json_({ ok: false, error: 'invalid' });
     var member = d.plan === 'member';
     var b = {
@@ -64,10 +72,18 @@ function doPost(e) {
     var grants = member ? paidDetails_(digits, b.pkg) : null; // asks Square, so done before the lock
     if (member && !grants.length) return json_({ ok: false, error: 'not_member' });
 
+    // Clears expired holds, and any unpaid hold this customer made before changing their mind.
+    if (!member) deposits_().forEach(function (x) {
+      if (x.status === 'pending' && x.req !== b.id && (x.digits === digits || expired_(x))) settle_(x.id, true);
+    });
+
     // One booking at a time: the check and the save below can't overlap with another customer's.
     if (!lock.tryLock(20000)) return json_({ ok: false, error: 'server' });
     var cache = CacheService.getScriptCache();
-    if (b.id && cache.get('req_' + b.id)) return json_({ ok: true }); // same request sent twice
+    var again = b.id && cache.get('req_' + b.id); // same request sent twice
+    if (again && member) return json_({ ok: true });
+    var twin = !member && b.id && deposits_().filter(function (x) { return x.req === b.id; })[0];
+    if (twin) return json_(twin.url ? { ok: true, url: twin.url } : { ok: false, error: 'server' });
 
     var cal = calendar_(), now = new Date();
     if (openSlots_(b.date, b.pkg, busyTimes_(b.date)).indexOf(b.time) < 0) return json_({ ok: false, error: 'taken' });
@@ -87,7 +103,7 @@ function doPost(e) {
     var pkg = { name: CONFIG.packages[b.pkg].name, minutes: CONFIG.packages[b.pkg].minutes };
     if (member) pkg.name = pkg.name.split(' (')[0] + ' (PREPAID)';
     var start = at_(b.date, b.time), end = new Date(start.getTime() + pkg.minutes * 6e4);
-    cal.createEvent('JolyShine: ' + pkg.name + ' - ' + b.name, start, end, {
+    var ev = cal.createEvent((member ? '' : 'HOLD, waiting for deposit: ') + 'JolyShine: ' + pkg.name + ' - ' + b.name, start, end, {
       location: b.address,
       description: ['Phone: ' + b.phone, 'Email: ' + (b.email || '-'), 'Vehicle: ' + (b.vehicle || '-'),
         'Notes: ' + (b.notes || '-'), '', 'Booked on jolyshine.com', tag].concat(member ? [planTag] : []).join('\n')
@@ -96,14 +112,21 @@ function doPost(e) {
     var holds = JSON.parse(cache.get('hold_' + b.date) || '[]');
     holds.push([start.getTime(), end.getTime()]);
     cache.put('hold_' + b.date, JSON.stringify(holds), 60);
-    if (b.id) cache.put('req_' + b.id, '1', 21600);
+    if (b.id && member) cache.put('req_' + b.id, '1', 21600);
+    if (!member) {
+      var dep = { id: Utilities.getUuid(), key: Utilities.getUuid(), status: 'pending', made: now.getTime(), req: b.id, digits: digits,
+        ev: ev.getId(), start: start.getTime(), end: end.getTime(), b: b, pkgName: pkg.name };
+      try { save_(dep); } catch (err) { ev.deleteEvent(); throw err; }
+      lock.releaseLock();
+      return json_(startDeposit_(dep));
+    }
     if (member) {
       var recent = JSON.parse(cache.get(planTag) || '[]');
       cache.put(planTag, JSON.stringify(recent.concat([[start.getTime(), b.date]])), 60);
     }
     lock.releaseLock();
 
-    sendEmails_(b, pkg, start, member);
+    sendEmails_(b, pkg.name, start);
     return json_({ ok: true, left: left });
   } catch (err) {
     console.error(err);
@@ -114,18 +137,21 @@ function doPost(e) {
 }
 
 /* The booking is already saved here, so an email problem must never turn it into an error. */
-function sendEmails_(b, pkg, start, member) {
+function sendEmails_(b, pkgName, start, dep) {
   var when = Utilities.formatDate(start, CONFIG.timeZone, "EEEE, MMMM d 'at' h:mm a");
   try {
     MailApp.sendEmail(CONFIG.notifyEmail || Session.getEffectiveUser().getEmail(), 'New booking: ' + when,
-      [pkg.name, when, '', b.name, b.phone, b.email, b.address, b.vehicle, b.notes].filter(String).join('\n'));
+      [pkgName, when, '', b.name, b.phone, b.email, b.address, b.vehicle, b.notes].filter(String).join('\n') +
+      (dep ? '\n\n' + money_() + ' deposit paid. After the detail, refund or keep it here:\n' + depositLink_(dep) : ''));
   } catch (err) { console.error(err); }
   if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(b.email)) return;
   try {
     MailApp.sendEmail({ to: b.email, name: 'JolyShine', subject: 'Your JolyShine detail is booked', body:
-      'You\'re booked!\n\n' + pkg.name + '\n' + when + '\n\n' +
+      'You\'re booked!\n\n' + pkgName + '\n' + when + '\n\n' +
       'Please have a water spigot and a power outlet available. ' +
-      (member ? 'This one is already paid for with your plan.' : 'You pay after the detail is done.') + '\n\n' +
+      (dep ? 'You paid a ' + money_() + ' deposit, and you pay the full price after the detail. We refund the deposit once the detail is done. ' +
+        'You also get it back if you cancel at least ' + CONFIG.cancelHours + ' hours ahead. We keep it for later cancellations and no-shows.'
+        : 'This one is already paid for with your plan.') + '\n\n' +
       'Need to change or cancel? Call or text (945) 248-1256.\n\nJolyShine\nhttps://jolyshine.com' });
   } catch (err) { console.error(err); }
 }
@@ -156,6 +182,121 @@ function busyTimes_(date) {
     return ev.isAllDayEvent() ? [from, from + 24 * 36e5] : [ev.getStartTime().getTime(), ev.getEndTime().getTime()];
   });
   return list.concat(JSON.parse(CacheService.getScriptCache().get('hold_' + date) || '[]'));
+}
+
+/* ---------- Deposits for one-time bookings ---------- */
+/* Each deposit is one script property, dep_<id>. "id" is in the customer's link. "key" is only in the owner's email and calendar. */
+function money_() { return '$' + (CONFIG.deposit / 100).toFixed(2).replace('.00', ''); }
+function save_(x) { PropertiesService.getScriptProperties().setProperty('dep_' + x.id, JSON.stringify(x)); }
+function forget_(x) { PropertiesService.getScriptProperties().deleteProperty('dep_' + x.id); }
+function load_(id) {
+  var v = /^[\w-]{10,60}$/.test(id) && PropertiesService.getScriptProperties().getProperty('dep_' + id);
+  return v ? JSON.parse(v) : null;
+}
+function deposits_() {
+  var all = PropertiesService.getScriptProperties().getProperties();
+  return Object.keys(all).filter(function (k) { return k.indexOf('dep_') === 0; }).map(function (k) { return JSON.parse(all[k]); });
+}
+function expired_(x) { return Date.now() > x.made + CONFIG.depositMinutes * 6e4; }
+function depositLink_(x) { return CONFIG.webApp + '?deposit=' + x.id + '&key=' + x.key; }
+
+/* Opens a Square checkout page for the deposit. If that fails, the held time is let go. */
+function startDeposit_(x) {
+  try {
+    var r = sq_('post', 'online-checkout/payment-links', {
+      idempotency_key: x.id,
+      quick_pay: { name: 'Refundable deposit: ' + x.pkgName, price_money: { amount: CONFIG.deposit, currency: 'USD' }, location_id: squareSetup_().location },
+      checkout_options: { redirect_url: 'https://jolyshine.com/booked/?b=' + x.id }
+    }).payment_link;
+    x.link = r.id; x.order = r.order_id; x.url = r.url;
+    save_(x);
+    return { ok: true, url: x.url };
+  } catch (err) {
+    console.error(err);
+    drop_(x);
+    return { ok: false, error: 'server' };
+  }
+}
+/* The Square payment ID once the deposit is paid, otherwise ''. */
+function paid_(x) {
+  if (!x.order) return '';
+  var tenders = sq_('get', 'orders/' + encodeURIComponent(x.order)).order.tenders || [];
+  for (var i = 0; i < tenders.length; i++) {
+    var p = sq_('get', 'payments/' + encodeURIComponent(tenders[i].payment_id || tenders[i].id)).payment;
+    if (p.status === 'COMPLETED' && p.amount_money.amount >= CONFIG.deposit) return p.id;
+  }
+  return '';
+}
+/* Lets a held time go. */
+function drop_(x) {
+  var ev = calendar_().getEventById(x.ev), cache = CacheService.getScriptCache(), k = 'hold_' + x.b.date;
+  if (ev) try { ev.deleteEvent(); } catch (err) { console.error(err); } // already deleted by hand
+  cache.put(k, JSON.stringify(JSON.parse(cache.get(k) || '[]').filter(function (h) { return h[0] !== x.start; })), 60);
+  forget_(x);
+}
+/* Makes a paid booking final. With release, an unpaid one is closed: its payment page first, so nobody can pay for a time that's gone. */
+function settle_(id, release) {
+  var lock = LockService.getScriptLock(), done = null;
+  if (!lock.tryLock(20000)) throw new Error('busy');
+  try {
+    var x = load_(id);
+    if (!x || x.status !== 'pending') return x;
+    if (release && x.link) try { sq_('delete', 'online-checkout/payment-links/' + encodeURIComponent(x.link)); } catch (err) { if (String(err).indexOf(': 404') < 0) throw err; }
+    x.payment = paid_(x);
+    if (!x.payment) {
+      if (release) { drop_(x); return null; }
+      return x;
+    }
+    x.status = 'paid';
+    save_(x);
+    var cal = calendar_(), ev = cal.getEventById(x.ev), title = 'JolyShine: ' + x.pkgName + ' - ' + x.b.name;
+    var note = '\n\n' + money_() + ' deposit paid. After the detail, refund or keep it:\n' + depositLink_(x);
+    if (ev) { ev.setTitle(title); ev.setDescription(ev.getDescription() + note); }
+    done = x;
+  } finally { lock.releaseLock(); }
+  sendEmails_(done.b, done.pkgName, new Date(done.start), done);
+  return done;
+}
+/* The "You're booked" page asks this after the customer comes back from Square. */
+function confirm_(id) {
+  var x = load_(id);
+  if (!x) return { ok: false, error: 'gone' };
+  if (x.status === 'pending') x = settle_(id, false);
+  if (!x || x.status === 'pending') return { ok: false, error: 'unpaid' };
+  return { ok: true, text: x.pkgName + ', ' + Utilities.formatDate(new Date(x.start), CONFIG.timeZone, "EEEE, MMMM d 'at' h:mm a") };
+}
+/** Runs every 5 minutes: finishes bookings whose customer paid and closed the page, and frees times nobody paid for. */
+function checkDeposits() {
+  deposits_().forEach(function (x) {
+    try {
+      if (x.status === 'pending') settle_(x.id, expired_(x));
+      else if (Date.now() > x.end + 120 * 864e5) forget_(x);
+    } catch (err) { console.error(err); }
+  });
+}
+/* The owner's page: opened from the email or calendar event. Nothing moves until a button is pressed. */
+function depositPage_(q) {
+  var x = load_(String(q.deposit)), note = '';
+  if (!x || x.key !== q.key || x.status === 'pending') return page_('<p>This link is not valid.</p>');
+  if (q.go === 'refund' && x.status !== 'refunded') {
+    sq_('post', 'refunds', { idempotency_key: 'refund-' + x.id, payment_id: x.payment, amount_money: { amount: CONFIG.deposit, currency: 'USD' }, reason: 'Deposit returned' });
+    x.status = 'refunded'; save_(x);
+  } else if (q.go === 'keep' && x.status === 'paid') { x.status = 'kept'; save_(x); }
+  var button = function (go, label) {
+    return '<form method="post" target="_top" action="' + CONFIG.webApp + '"><input type="hidden" name="deposit" value="' + x.id + '"><input type="hidden" name="key" value="' + x.key +
+      '"><input type="hidden" name="go" value="' + go + '"><button class="' + go + '">' + label + '</button></form>';
+  };
+  note = x.status === 'refunded' ? '<p><b>' + money_() + ' refund sent.</b> It can take a few days to show on their card.</p>'
+    : x.status === 'kept' ? '<p><b>You kept the ' + money_() + '.</b></p>' + button('refund', 'Refund it after all')
+    : '<p>Did this detail happen?</p>' + button('refund', 'Yes, refund ' + money_()) + button('keep', 'No-show or late cancel, keep ' + money_());
+  return page_('<h1>' + html_(x.b.name) + '</h1><p>' + html_(x.pkgName) + '<br>' +
+    Utilities.formatDate(new Date(x.start), CONFIG.timeZone, "EEEE, MMMM d 'at' h:mm a") + '</p>' + note);
+}
+function html_(v) { return String(v).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+function page_(body) {
+  return HtmlService.createHtmlOutput('<style>body{font:18px/1.5 Arial,sans-serif;max-width:26em;margin:2em auto;padding:0 1em;color:#111}h1{font-size:1.4em;margin:0}' +
+    'button{font:inherit;width:100%;padding:.8em;margin:.4em 0;border:1px solid #111;border-radius:8px;background:#fff;color:#111;cursor:pointer}button.refund{background:#111;color:#fff}</style>' + body)
+    .setTitle('JolyShine deposit').addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
 /* ---------- Square prepaid plans ---------- */
