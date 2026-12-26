@@ -496,6 +496,9 @@
   }
 
   /* ---------- Booking form ---------- */
+  // Web app URL from booking/README.md. Open times and bookings come from here.
+  var BOOKING_API = '';
+
   function booking() {
     var form = $('#bookingForm');
     if (!form) return;
@@ -507,7 +510,7 @@
     var today = new Date(); today.setHours(0, 0, 0, 0);
     var lastDay = new Date(today); lastDay.setDate(lastDay.getDate() + BOOK_AHEAD_DAYS);
     var view = new Date(today.getFullYear(), today.getMonth(), 1);
-    var selected = null;
+    var selected = null, lastPrint = '', requestId = '';
 
     /* Calendar */
     var cal = $('#calendar'), grid = $('.cal-grid', cal), title = $('.cal-title', cal);
@@ -564,38 +567,65 @@
     });
     renderCal();
 
-    /* Time slots */
-    var slots = $$('.time-slot');
-    var timesNote = $('#timesNote');
-    // Mon–Fri: 5:30 AM & 5:00 PM only. Sat/Sun: daytime slots plus 5:00 PM.
-    function updateSlots() {
-      var dow = selected.getDay(), weekend = dow === 0 || dow === 6;
-      var keepTime = timeInput.value, stillValid = false;
-      slots.forEach(function (s) {
-        var d = s.dataset.days;
-        var show = d === 'all' || (weekend ? d === 'weekend' : d === 'weekday');
-        s.hidden = !show;
-        if (show && s.dataset.time === keepTime) stillValid = true;
-      });
-      if (!stillValid) {
-        timeInput.value = '';
-        slots.forEach(function (s) { s.classList.remove('is-selected'); s.setAttribute('aria-checked', 'false'); });
-      }
-      if (timesNote) timesNote.textContent = weekend ? 'Weekend times. Exact time confirmed by text.' : 'Weekday times (Mon–Fri). Exact time confirmed by text.';
+    /* Time slots: always read from the live schedule */
+    var timeGrid = $('#timeGrid'), timesNote = $('#timesNote');
+    var openTimes = null, slotRequest = 0;
+    var CALL_US = 'Please call or text (945) 248-1256 to book.';
+
+    function api(url, options, ms) {
+      var ctrl = new AbortController(), timer = setTimeout(function () { ctrl.abort(); }, ms);
+      return fetch(url, Object.assign({ signal: ctrl.signal }, options)).then(function (res) {
+        if (!res.ok) throw new Error('bad status');
+        return res.json();
+      }).finally(function () { clearTimeout(timer); });
     }
-    slots.forEach(function (slot) {
-      slot.addEventListener('click', function () {
-        slots.forEach(function (s) { s.classList.remove('is-selected'); s.setAttribute('aria-checked', 'false'); });
-        slot.classList.add('is-selected');
-        slot.setAttribute('aria-checked', 'true');
-        timeInput.value = slot.dataset.time;
-        updateSummary('time');
+    function label(t) {
+      var h = +t.slice(0, 2);
+      return (h % 12 || 12) + t.slice(2) + (h < 12 ? ' AM' : ' PM');
+    }
+    function updateSlots() {
+      var mine = ++slotRequest;
+      openTimes = null;
+      timeInput.value = '';
+      timeGrid.replaceChildren();
+      updateSummary('time');
+      if (!BOOKING_API) { timesNote.textContent = 'Online booking is offline right now. ' + CALL_US; return Promise.resolve(); }
+      timesNote.textContent = 'Checking open times…';
+      return api(BOOKING_API + '?date=' + dateInput.value, {}, 20000).then(function (r) {
+        if (mine !== slotRequest) return;
+        if (!r.ok) throw new Error(r.error);
+        openTimes = r.slots;
+        renderSlots();
+      }).catch(function () {
+        if (mine === slotRequest) timesNote.textContent = "We couldn't load open times. Pick the date again, or call or text (945) 248-1256.";
       });
+    }
+    function renderSlots() {
+      if (!openTimes) return;
+      var key = currentKey(), list = openTimes[key || 'exterior'] || [];
+      if (list.indexOf(timeInput.value) < 0) timeInput.value = '';
+      timeGrid.replaceChildren.apply(timeGrid, list.map(function (t) {
+        var b = document.createElement('button'), on = t === timeInput.value;
+        b.type = 'button'; b.className = 'time-slot' + (on ? ' is-selected' : '');
+        b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(on));
+        b.dataset.time = t; b.textContent = label(t);
+        return b;
+      }));
+      timesNote.textContent = list.length ? (key ? '' : 'Choose a package too, since longer details need a longer opening.')
+        : 'No open times ' + (key ? 'for this package ' : '') + 'that day. Please try another date.';
+      updateSummary('time');
+    }
+    timeGrid.addEventListener('click', function (e) {
+      var slot = e.target.closest('.time-slot');
+      if (!slot) return;
+      $$('.time-slot', timeGrid).forEach(function (s) { s.classList.toggle('is-selected', s === slot); s.setAttribute('aria-checked', String(s === slot)); });
+      timeInput.value = slot.dataset.time;
+      updateSummary('time');
     });
 
     /* Packages — any .book-this link (hero, pricing cards) preselects and jumps to the form */
     var radios = $$('input[name="package"]', form);
-    radios.forEach(function (r) { r.addEventListener('change', function () { updateSummary('package'); }); });
+    radios.forEach(function (r) { r.addEventListener('change', function () { renderSlots(); updateSummary('package'); }); });
 
     $$('.book-this').forEach(function (btn) {
       btn.addEventListener('click', function (e) {
@@ -608,6 +638,7 @@
             label.classList.remove('flash'); void label.offsetWidth; label.classList.add('flash');
           }
         });
+        renderSlots();
         updateSummary('package');
         if (!form.hidden) {
           $('#booking').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth' });
@@ -620,11 +651,15 @@
       var r = radios.filter(function (x) { return x.checked; })[0];
       return r ? r.value : '';
     }
+    function currentKey() {
+      var r = radios.filter(function (x) { return x.checked; })[0];
+      return r ? r.dataset.key : '';
+    }
     function updateSummary(changed) {
       var vals = {
         package: currentPackage(),
         date: selected ? selected.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : '',
-        time: timeInput.value
+        time: timeInput.value ? label(timeInput.value) : ''
       };
       Object.keys(vals).forEach(function (k) {
         var el = $('[data-sum="' + k + '"]', form);
@@ -658,38 +693,66 @@
       var blocks = $$('.step-block', form);
       if (!currentPackage()) return fail('Please choose a package.', $('.pkg-grid', form));
       if (!dateInput.value) return fail('Please pick a date on the calendar.', cal);
-      if (!timeInput.value) return fail('Please pick a preferred time slot.', $('#timeGrid'));
+      if (!timeInput.value) return fail('Please pick an open time.', $('#timeGrid'));
       var missing = ['name', 'phone', 'address'].filter(function (id) { return !$('#' + id).value.trim(); });
       if (missing.length) {
         missing.forEach(function (id) { $('#' + id).closest('.field').classList.add('is-invalid'); });
         return fail('Please fill in your name, phone number and service address.', blocks[2]);
       }
+      if ($('#phone').value.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '').length !== 10) {
+        $('#phone').closest('.field').classList.add('is-invalid');
+        return fail('Please enter a 10-digit phone number.', blocks[2]);
+      }
+      if (!$('#email').checkValidity()) {
+        $('#email').closest('.field').classList.add('is-invalid');
+        return fail('Please check your email address, or leave it blank.', blocks[2]);
+      }
 
       var btn = $('.btn-submit', form);
+      if (btn.classList.contains('is-sending')) return;
       btn.classList.add('is-sending');
       status.className = 'form-status';
 
-      fetch(form.action, {
-        method: 'POST',
-        body: new FormData(form),
-        headers: { Accept: 'application/json' }
-      }).then(function (res) {
+      var booked = selected.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) + ' at ' + label(timeInput.value);
+      var data = { pkg: currentKey(), date: dateInput.value, time: timeInput.value };
+      ['name', 'phone', 'email', 'vehicle', 'address'].forEach(function (id) { data[id] = $('#' + id).value.trim(); });
+      data.notes = $('#message').value.trim();
+      data.website = form.elements.website.value;
+      // Same details = same ID, so trying again after a dropped connection can't book twice.
+      var print = JSON.stringify(data);
+      if (print !== lastPrint) { lastPrint = print; requestId = Date.now().toString(36) + Math.random().toString(36).slice(2, 12); }
+      data.requestId = requestId;
+
+      // Sent as plain text because Apps Script can't answer a CORS preflight.
+      api(BOOKING_API, { method: 'POST', body: JSON.stringify(data) }, 45000).then(function (r) {
         btn.classList.remove('is-sending');
-        if (!res.ok) throw new Error('bad status');
-        form.hidden = true;
-        done.hidden = false;
-        done.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
+        if (r.ok) {
+          $('#doneText').textContent = currentPackage() + ', ' + booked + '. We\'ll come to you. Need to change it? Call or text (945) 248-1256.';
+          form.hidden = true;
+          done.hidden = false;
+          done.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
+        } else if (r.error === 'taken') {
+          updateSlots().then(function () {
+            if ($('.time-slot', timeGrid)) timesNote.textContent = 'Someone just booked that time. Please pick another one.';
+          });
+          fail('Sorry, someone just booked that time. Please pick another one.', timeGrid);
+        } else if (r.error === 'limit') {
+          fail('That phone number already has upcoming bookings. ' + CALL_US);
+        } else if (r.error === 'invalid') {
+          fail('Please check your details and try again.');
+        } else throw new Error(r.error);
       }).catch(function () {
         btn.classList.remove('is-sending');
-        fail('Something went wrong sending your request — please call (945) 248-1256 instead.');
+        fail("We couldn't confirm your booking. Please press the button again, or call or text (945) 248-1256.");
       });
     });
 
     $('#bookAnother').addEventListener('click', function () {
       form.reset();
       selected = null; dateInput.value = ''; timeInput.value = '';
-      slots.forEach(function (s) { s.classList.remove('is-selected'); s.setAttribute('aria-checked', 'false'); s.hidden = true; });
-      if (timesNote) timesNote.textContent = 'Pick a date to see available times.';
+      slotRequest++; openTimes = null; lastPrint = '';
+      timeGrid.replaceChildren();
+      timesNote.textContent = 'Pick a date to see open times.';
       view = new Date(today.getFullYear(), today.getMonth(), 1);
       renderCal();
       updateSummary();
