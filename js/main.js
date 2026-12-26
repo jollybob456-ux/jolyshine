@@ -661,7 +661,7 @@
     function updatePlan() {
       var monthly = isMonthly(), r = chosen(), start = $('#planStart');
       radios.forEach(function (x) { $('.pkg-price', x.closest('.pkg')).textContent = isMember() ? 'Paid' : '$' + (monthly ? x.dataset.monthly : x.dataset.once); });
-      $('#phoneLabel').textContent = isMember() ? 'Phone number you signed up with' : 'Phone number';
+      $('#phoneLabel').textContent = isMember() ? 'Phone used at sign-up' : 'Phone number';
       $('#payNote').textContent = isMember() ? 'This detail is already paid for with your plan.' : 'You pay after the detail.';
       $('#planTerms').hidden = !monthly;
       $('#onceSteps').hidden = monthly;
