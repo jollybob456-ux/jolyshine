@@ -9,7 +9,7 @@ var CONFIG = {
   calendarId: 'primary',      // or the ID of a separate "JolyShine" calendar
   notifyEmail: '',            // blank = the Google account that owns this script
   timeZone: 'America/Chicago',
-  travelMinutes: 30,          // gap kept between jobs
+  travelMinutes: 45,          // gap kept between jobs
   minNoticeHours: 12,         // no bookings sooner than this
   bookAheadDays: 90,
   maxPerPhone: 2,             // upcoming bookings allowed per phone number
