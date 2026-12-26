@@ -497,6 +497,8 @@
 
   /* ---------- Booking form ---------- */
   // Web app URL from booking/README.md. Open times and bookings come from here.
+  // Square sign-up links for the prepaid plans. While one is blank, customers are asked to text instead.
+  var PLAN_LINKS = { exterior: '', interior: '', full: '' };
   var BOOKING_API = 'https://script.google.com/macros/s/AKfycbyTOw7GbJFBNuhZlB582E6ZIQFEoHOXzwY1J1gX5FoZ5eomITdqx8HrUSCbY46Q_gKi/exec';
 
   function booking() {
@@ -654,32 +656,22 @@
       return r ? r.value + ' (' + (isMonthly() ? '$' + r.dataset.monthly + ' a month' : '$' + r.dataset.once) + ')' : '';
     }
 
-    /* Monthly plan: show the second visit and the terms before booking */
-    var nextVisit = null, nextKey = '', planTerms = $('#planTerms'), agree = $('#agree');
-    function dayText(iso) {
-      var p = iso.split('-');
-      return new Date(+p[0], +p[1] - 1, +p[2]).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
-    }
+    /* Monthly plan: 2 details paid up front, billed every 2 months */
     function updatePlan() {
-      var monthly = isMonthly(), r = chosen(), note = $('#nextVisit');
+      var monthly = isMonthly(), r = chosen(), start = $('#planStart');
       radios.forEach(function (x) { $('.pkg-price', x.closest('.pkg')).textContent = '$' + (monthly ? x.dataset.monthly : x.dataset.once); });
-      planTerms.hidden = !monthly;
-      $('#agreeText').textContent = 'I agree to at least 2 monthly visits' + (r ? ' at $' + r.dataset.monthly + ' each' : '') + ', paid after each visit. After that it continues monthly until I cancel, and I can cancel anytime.';
-      var key = monthly && r && dateInput.value && timeInput.value ? [dateInput.value, r.dataset.key, timeInput.value].join('|') : '';
-      if (key === nextKey) return;
-      nextKey = key; nextVisit = null; agree.checked = false;
-      if (!key) { note.textContent = 'Pick a package, day and time to see your second visit.'; return; }
-      note.textContent = 'Finding your second visit…';
-      api(BOOKING_API + '?date=' + dateInput.value + '&pkg=' + r.dataset.key + '&time=' + encodeURIComponent(timeInput.value), {}, 25000).then(function (x) {
-        if (key !== nextKey) return;
-        if (!x.ok || !x.next) throw new Error(x.error);
-        nextVisit = x.next;
-        note.textContent = 'Your second visit: ' + dayText(x.next.date) + ' at ' + label(x.next.time) + '. Need a different time? Text us and we\'ll move it.';
-      }).catch(function () {
-        if (key !== nextKey) return;
-        nextKey = '';
-        note.textContent = "We couldn't find your second visit. Pick the time again, or call or text (945) 248-1256.";
-      });
+      $('#planTerms').hidden = !monthly;
+      $('#onceSteps').hidden = monthly;
+      if (!monthly) return;
+      start.hidden = !r;
+      $('#planHow').hidden = !r;
+      if (!r) { $('#planText').textContent = 'Choose a package to see your plan.'; return; }
+      var total = '$' + r.dataset.monthly * 2, link = PLAN_LINKS[r.dataset.key];
+      $('#planText').textContent = 'You pay ' + total + ' today for 2 ' + r.value.toLowerCase() + 's ($' + r.dataset.monthly + ' each), then ' + total + ' every 2 months until you cancel.';
+      $('#planHow').textContent = link ? 'After you sign up, book each detail from the open times. There is nothing more to pay for it.'
+        : 'Text us to start your plan. After that, you pick the times for your details.';
+      $('span', start).textContent = link ? 'Start for ' + total : 'Text (945) 248-1256 to start';
+      start.href = link || 'sms:+19452481256?&body=' + encodeURIComponent("Hi JolyShine, I'd like to start the " + r.value + ' monthly plan (' + total + ' every 2 months).');
     }
     $$('input[name="plan"]', form).forEach(function (x) { x.addEventListener('change', function () { updateSummary('package'); }); });
     function currentKey() {
@@ -740,8 +732,7 @@
         return fail('Please check your email address, or leave it blank.', blocks[2]);
       }
 
-      if (isMonthly() && !nextVisit) return fail("We're still finding your second visit. Give it a moment, or pick the time again.", planTerms);
-      if (isMonthly() && !agree.checked) return fail('Please check the box to agree to the 2-month minimum, or choose One time.', planTerms);
+      if (isMonthly()) return;
 
       var btn = $('.btn-submit', form);
       if (btn.classList.contains('is-sending')) return;
@@ -749,8 +740,7 @@
       status.className = 'form-status';
 
       var booked = selected.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) + ' at ' + label(timeInput.value);
-      var monthly = isMonthly(), second = nextVisit;
-      var data = { pkg: currentKey(), date: dateInput.value, time: timeInput.value, plan: monthly ? 'monthly' : 'once', agree: agree.checked, next: monthly ? second.date + ' ' + second.time : '' };
+      var data = { pkg: currentKey(), date: dateInput.value, time: timeInput.value, plan: 'once' };
       ['name', 'phone', 'email', 'vehicle', 'address'].forEach(function (id) { data[id] = $('#' + id).value.trim(); });
       data.notes = $('#message').value.trim();
       data.website = form.elements.website.value;
@@ -763,7 +753,7 @@
       api(BOOKING_API, { method: 'POST', body: JSON.stringify(data) }, 45000).then(function (r) {
         btn.classList.remove('is-sending');
         if (r.ok) {
-          $('#doneText').textContent = currentPackage() + ', ' + booked + (monthly ? '. Your second visit is ' + dayText(second.date) + ' at ' + label(second.time) : '') + '. We\'ll come to you. Need to change it? Call or text (945) 248-1256.';
+          $('#doneText').textContent = currentPackage() + ', ' + booked + '. We\'ll come to you. Need to change it? Call or text (945) 248-1256.';
           form.hidden = true;
           done.hidden = false;
           done.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
@@ -772,9 +762,6 @@
             if ($('.time-slot', timeGrid)) timesNote.textContent = 'Someone just booked that time. Please pick another one.';
           });
           fail('Sorry, someone just booked that time. Please pick another one.', timeGrid);
-        } else if (r.error === 'next') {
-          nextKey = ''; updatePlan();
-          fail('Your second visit just changed. Please check the new date and agree again.', planTerms);
         } else if (r.error === 'limit') {
           fail('That phone number already has upcoming bookings. ' + CALL_US);
         } else if (r.error === 'invalid') {
@@ -786,7 +773,6 @@
       });
     });
 
-    agree.addEventListener('change', function () { status.className = 'form-status'; });
     updatePlan();
     $('#bookAnother').addEventListener('click', function () {
       form.reset();
