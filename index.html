@@ -1,6 +1,20 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <script>
+    // Back from a plan checkout: pass through /booked/ so ads can count the sign-up.
+    (function (q) {
+      var plan = q.get('member');
+      if (/^(exterior|interior|full)$/.test(plan) && !q.get('ok')) location.replace('/booked/?plan=' + plan);
+    })(new URLSearchParams(location.search));
+  </script>
+  <!-- Google tag: shows which ads lead to bookings -->
+  <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-M4VNBBQF"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+  </script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Mobile Car Detailing in Allen, Plano &amp; Frisco, TX | JolyShine</title>
@@ -23,7 +37,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800;900&family=Jost:wght@300;400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=6">
+  <link rel="stylesheet" href="css/styles.css?v=7">
   <script>document.documentElement.classList.add('js');</script>
   <script src="js/main.js?v=8" defer></script>
 </head>
@@ -488,6 +502,7 @@
         <p>Sat &amp; Sun: 9:00 AM–8:00 PM</p>
       </div>
     </div>
+    <p class="footer-legal">We use Google tools to see which ads lead to bookings. <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener">How Google uses this data</a></p>
     <p class="footer-legal">© <span id="year">2026</span> JolyShine. All rights reserved.</p>
   </footer>
 
