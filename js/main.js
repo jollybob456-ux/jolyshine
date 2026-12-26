@@ -715,7 +715,7 @@
       var blocks = $$('.step-block', form);
       blocks[0].classList.toggle('is-complete', !!vals.package);
       blocks[1].classList.toggle('is-complete', !!(vals.date && vals.time));
-      blocks[2].classList.toggle('is-complete', ['name', 'phone', 'address'].every(function (id) { return $('#' + id).value.trim(); }));
+      blocks[2].classList.toggle('is-complete', ['name', 'phone', 'email', 'address'].every(function (id) { return $('#' + id).value.trim(); }));
       if (status.classList.contains('is-error')) status.className = 'form-status';
       updatePlan();
     }
@@ -741,10 +741,10 @@
       if (!currentPackage()) return fail('Please choose a package.', $('.pkg-grid', form));
       if (!dateInput.value) return fail('Please pick a date on the calendar.', cal);
       if (!timeInput.value) return fail('Please pick an open time.', $('#timeGrid'));
-      var missing = ['name', 'phone', 'address'].filter(function (id) { return !$('#' + id).value.trim(); });
+      var missing = ['name', 'phone', 'email', 'address'].filter(function (id) { return !$('#' + id).value.trim(); });
       if (missing.length) {
         missing.forEach(function (id) { $('#' + id).closest('.field').classList.add('is-invalid'); });
-        return fail('Please fill in your name, phone number and service address.', blocks[2]);
+        return fail('Please fill in your name, phone number, email and service address.', blocks[2]);
       }
       if ($('#phone').value.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '').length !== 10) {
         $('#phone').closest('.field').classList.add('is-invalid');
@@ -752,7 +752,7 @@
       }
       if (!$('#email').checkValidity()) {
         $('#email').closest('.field').classList.add('is-invalid');
-        return fail('Please check your email address, or leave it blank.', blocks[2]);
+        return fail('Please check your email address.', blocks[2]);
       }
 
       if (isMonthly()) return;

@@ -1073,3 +1073,5 @@ body::after {
 .city-more { margin-top: 30px; }
 .city-block a:not(.btn) { color: var(--cream); text-decoration: underline; }
 @media (max-width: 720px) { .city-prices, .city-text { grid-template-columns: 1fr; } .city-photos { gap: 12px; } .city-hero, .city-block { padding: 40px 20px; } }
+
+.field-note { margin: 8px 0 18px; font-size: .82rem; color: var(--muted); }

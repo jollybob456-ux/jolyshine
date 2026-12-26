@@ -16,6 +16,10 @@ Use the Google account whose calendar you actually check.
 - After each detail, open the deposit link in the booking email or calendar event and press refund or keep.
 - The amount, hold time and cancel window are in `CONFIG`. The website text also names them.
 
+## Emails
+
+`checkDeposits` also sends a reminder a day ahead, a refund-or-keep nudge to you an hour after each detail, and one review request (after you refund the deposit, or after a plan detail). Deleting the calendar event stops them.
+
 ## Day to day
 
 - New bookings appear in your calendar and in your email.

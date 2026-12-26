@@ -25,6 +25,8 @@ var CONFIG = {
   deposit: 1500,              // cents
   depositMinutes: 20,         // how long a time is held while the customer pays
   cancelHours: 24,            // canceling at least this early gets the deposit back
+  reviewLink: 'https://g.page/r/CVCdxjlqbimdEBM/review',
+  followUpsFrom: '2026-12-26', // no review requests for details before this date
   webApp: 'https://script.google.com/macros/s/AKfycbyTOw7GbJFBNuhZlB582E6ZIQFEoHOXzwY1J1gX5FoZ5eomITdqx8HrUSCbY46Q_gKi/exec',
   detailsPerBill: 2,
   monthsPerBill: 2,
@@ -34,6 +36,8 @@ var CONFIG = {
   // School breaks: weekdays from the first to the last date (included) use the weekend times.
   breaks: [{ from: '2026-12-26', to: '2027-01-04' }]
 };
+
+var EMAIL = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
 
 function doGet(e) {
   try {
@@ -65,7 +69,7 @@ function doPost(e) {
       vehicle: clean_(d.vehicle, 100), address: clean_(d.address, 200), notes: clean_(d.notes, 1000)
     };
     var digits = b.phone.replace(/\D/g, '').slice(-10);
-    if (!CONFIG.packages.hasOwnProperty(b.pkg) || !validDate_(b.date) || !b.name || !b.address || digits.length !== 10) {
+    if (!CONFIG.packages.hasOwnProperty(b.pkg) || !validDate_(b.date) || !b.name || !b.address || !EMAIL.test(b.email) || digits.length !== 10) {
       return json_({ ok: false, error: 'invalid' });
     }
 
@@ -144,7 +148,7 @@ function sendEmails_(b, pkgName, start, dep) {
       [pkgName, when, '', b.name, b.phone, b.email, b.address, b.vehicle, b.notes].filter(String).join('\n') +
       (dep ? '\n\n' + money_() + ' deposit paid. After the detail, refund or keep it here:\n' + depositLink_(dep) : ''));
   } catch (err) { console.error(err); }
-  if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(b.email)) return;
+  if (!EMAIL.test(b.email)) return;
   try {
     MailApp.sendEmail({ to: b.email, name: 'JolyShine', subject: 'Your JolyShine detail is booked', body:
       'You\'re booked!\n\n' + pkgName + '\n' + when + '\n\n' +
@@ -273,6 +277,45 @@ function checkDeposits() {
       else if (Date.now() > x.end + 120 * 864e5) forget_(x);
     } catch (err) { console.error(err); }
   });
+  followUps_();
+}
+/* Emails around each website booking: a reminder a day ahead, a refund-or-keep nudge to the owner after it, and one review request.
+   Each is marked on the calendar event before it is sent, so nothing goes out twice. Deleting the event stops them all. */
+function followUps_() {
+  var now = Date.now(), hour = +Utilities.formatDate(new Date(now), CONFIG.timeZone, 'H'), deps = {};
+  deposits_().forEach(function (x) { deps[x.ev] = x; });
+  calendar_().getEvents(new Date(now - 7 * 864e5), new Date(now + 864e5)).forEach(function (ev) {
+    try {
+      var title = ev.getTitle(), text = String(ev.getDescription());
+      if (title.indexOf('JolyShine: ') !== 0 || text.indexOf('Booked on jolyshine.com') < 0) return;
+      var x = deps[ev.getId()], start = ev.getStartTime().getTime(), end = ev.getEndTime().getTime();
+      var to = ((text.match(/^Email: (.*)$/m) || [])[1] || '').trim(), ok = EMAIL.test(to);
+      var name = title.split(' - ').slice(1).join(' - '), hi = 'Hi' + (name ? ' ' + name.split(' ')[0] : '') + ',\n\n';
+      var what = title.slice(11).split(' - ')[0], when = Utilities.formatDate(new Date(start), CONFIG.timeZone, "EEEE, MMMM d 'at' h:mm a");
+      var once = function (tag) { if (ev.getTag(tag)) return false; ev.setTag(tag, '1'); return true; };
+
+      if (now < start) {
+        // Booked less than a day ahead: the confirmation is reminder enough.
+        if (!ok || (x && x.status !== 'paid') || now > start - 6 * 36e5 || start - ev.getDateCreated().getTime() < 26 * 36e5) return;
+        if (once('reminder')) MailApp.sendEmail({ to: to, name: 'JolyShine', subject: 'Reminder: your detail is coming up', body: hi +
+          'Your ' + what + ' is ' + when + '.\n\nPlease have a water spigot and a power outlet available, leave room to open all the doors, and take out anything you want to keep handy.\n\n' +
+          'Need to change something? Call or text (945) 248-1256.\n\nJolyShine' });
+        return;
+      }
+      if (now < end + 36e5 || day_(new Date(start)) < CONFIG.followUpsFrom) return;
+      if (x && x.status === 'paid') {
+        if (once('asked')) MailApp.sendEmail(CONFIG.notifyEmail || Session.getEffectiveUser().getEmail(), 'Did ' + (name || 'this') + '\'s detail happen?',
+          what + '\n' + when + '\n\nRefund or keep the ' + money_() + ' deposit here:\n' + depositLink_(x) + '\n\nOnce you refund it, the customer gets a thank-you and one review request.');
+        return;
+      }
+      if (x && (x.status !== 'refunded' || x.refundedAt < x.start)) return; // no-show or canceled
+      if (!ok || hour < 9 || hour >= 20) return;
+      if (once('review')) MailApp.sendEmail({ to: to, name: 'JolyShine', subject: 'Thanks for choosing JolyShine', body: hi +
+        'Thanks for having us out.' + (x ? ' We sent back your ' + money_() + ' deposit. It can take a few days to show on your card.' : '') +
+        '\n\nIf you have a minute, please leave us an honest Google review. It helps your neighbors decide:\n' + CONFIG.reviewLink +
+        '\n\nIf anything wasn\'t right, call or text (945) 248-1256 so we can fix it.\n\nJolyShine' });
+    } catch (err) { console.error(err); }
+  });
 }
 /* The owner's page: opened from the email or calendar event. Nothing moves until a button is pressed. */
 function depositPage_(q) {
@@ -280,15 +323,16 @@ function depositPage_(q) {
   if (!x || x.key !== q.key || x.status === 'pending') return page_('<p>This link is not valid.</p>');
   if (q.go === 'refund' && x.status !== 'refunded') {
     sq_('post', 'refunds', { idempotency_key: 'refund-' + x.id, payment_id: x.payment, amount_money: { amount: CONFIG.deposit, currency: 'USD' }, reason: 'Deposit returned' });
-    x.status = 'refunded'; save_(x);
+    x.status = 'refunded'; x.refundedAt = Date.now(); save_(x);
   } else if (q.go === 'keep' && x.status === 'paid') { x.status = 'kept'; save_(x); }
   var button = function (go, label) {
     return '<form method="post" target="_top" action="' + CONFIG.webApp + '"><input type="hidden" name="deposit" value="' + x.id + '"><input type="hidden" name="key" value="' + x.key +
       '"><input type="hidden" name="go" value="' + go + '"><button class="' + go + '">' + label + '</button></form>';
   };
-  note = x.status === 'refunded' ? '<p><b>' + money_() + ' refund sent.</b> It can take a few days to show on their card.</p>'
+  note = x.status === 'refunded' ? '<p><b>' + money_() + ' refund sent.</b> It can take a few days to show on their card.</p>' +
+      (x.refundedAt < x.start ? '<p>Did they cancel? Delete the calendar event too, so the time opens up.</p>' : '')
     : x.status === 'kept' ? '<p><b>You kept the ' + money_() + '.</b></p>' + button('refund', 'Refund it after all')
-    : '<p>Did this detail happen?</p>' + button('refund', 'Yes, refund ' + money_()) + button('keep', 'No-show or late cancel, keep ' + money_());
+    : '<p>Did this detail happen?</p>' + button('refund', 'Refund ' + money_()) + button('keep', 'No-show or late cancel, keep ' + money_());
   return page_('<h1>' + html_(x.b.name) + '</h1><p>' + html_(x.pkgName) + '<br>' +
     Utilities.formatDate(new Date(x.start), CONFIG.timeZone, "EEEE, MMMM d 'at' h:mm a") + '</p>' + note);
 }
